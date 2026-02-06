@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Kasir Pro V7.3 - Full System</title>
+    
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+    <style>
+        :root { --primary: #4338ca; --success: #059669; --danger: #dc2626; --warning: #d97706; --gray: #64748b; --bg: #f8fafc; }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--bg); margin: 0; padding-bottom: 90px; color: #1e293b; }
+        .header { background: white; padding: 12px 20px; display: flex; justify-content: space-between; border-bottom: 1px solid #e2e8f0; position: sticky; top: 0; z-index: 1000; }
+        .bottom-nav { position: fixed; bottom: 0; left: 0; right: 0; background: white; display: flex; border-top: 1px solid #e2e8f0; z-index: 1000; }
+        .nav-item { flex: 1; padding: 12px; border: none; background: none; color: var(--gray); font-size: 9px; cursor: pointer; text-align: center; }
+        .nav-item.active { color: var(--primary); font-weight: bold; border-top: 3px solid var(--primary); background: #f5f3ff; }
+        .container { padding: 10px; max-width: 1000px; margin: auto; }
+        .card { background: white; padding: 15px; border-radius: 12px; margin-bottom: 15px; border: 1px solid #e2e8f0; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
+        input, select { width: 100%; padding: 10px; margin: 5px 0; border: 1px solid #cbd5e1; border-radius: 8px; box-sizing: border-box; font-size: 13px; }
+        .btn { padding: 8px 12px; border-radius: 8px; border: none; font-weight: bold; cursor: pointer; font-size: 12px; }
+        .btn-success { background: var(--success); color: white; width: 100%; }
+        .btn-danger { background: var(--danger); color: white; }
+        .hidden { display: none !important; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th { text-align: left; padding: 10px; background: #f1f5f9; font-size: 11px; color: var(--gray); cursor: pointer; }
+        td { padding: 10px; border-bottom: 1px solid #f1f5f9; font-size: 12px; }
+        .dash-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 15px; }
+        .dash-card { background: var(--primary); color: white; padding: 10px; border-radius: 10px; text-align: center; }
+        .suggestions { position: absolute; background: white; width: 95%; z-index: 1100; border: 1px solid #e2e8f0; border-radius: 8px; max-height: 200px; overflow-y: auto; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        .suggestion-item { padding: 10px; border-bottom: 1px solid #f1f5f9; cursor: pointer; display: flex; justify-content: space-between; }
+        .qty-btn { background: #e2e8f0; border:none; padding: 2px 8px; border-radius: 4px; cursor: pointer; font-weight: bold; }
+        .qty-input { width: 45px; text-align: center; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; font-size: 12px; margin: 0 2px; }
+        
+        #print-area { display: none; }
+        @media print {
+            body * { visibility: hidden; }
+            #print-area { display: block !important; visibility: visible; position: absolute; left: 0; top: 0; width: 100%; padding: 10px; color: black; background: white; }
+            #print-area * { visibility: visible; }
+        }
+    </style>
+</head>
+<body>
+
+<div id="page-login" style="display: flex; align-items: center; justify-content: center; height: 100vh;">
+    <div class="card" style="width: 300px; text-align: center;">
+        <h2 style="color: var(--primary);">Masuk Kasir</h2>
+        <input type="email" id="email" placeholder="Email">
+        <input type="password" id="pass" placeholder="Password">
+        <button onclick="handleLogin()" class="btn btn-success">MASUK</button>
+        <p id="login-err" style="color:red; font-size:11px; margin-top:10px;"></p>
+    </div>
+</div>
+
+<div id="page-app" class="hidden">
+    <div class="header">
+        <b style="font-size: 12px; color: var(--success);">● Tofa Kasir V7.3</b>
+        <button onclick="handleLogout()" style="border:none; background:none; color:var(--danger); font-size:11px;">Keluar</button>
+    </div>
+
+    <div class="container">
+        <div id="tab-kasir">
+            <div style="position:relative; margin-bottom:10px;">
+                <input type="text" id="cariTransaksi" placeholder="🔍 Cari Nama Barang..." oninput="showSuggestions(this.value)">
+                <div id="suggestion-list" class="suggestions hidden"></div>
+            </div>
+            <div class="card">
+                <h3>🛒 Keranjang</h3>
+                <table><tbody id="keranjang"></tbody></table>
+                <h1 style="text-align:right; color:var(--primary);">Rp <span id="total">0</span></h1>
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px;">
+                    <select id="statusBayar"><option value="Lunas">Lunas</option><option value="Piutang">Piutang</option></select>
+                    <input type="text" id="namaPelanggan" placeholder="Nama Pelanggan">
+                </div>
+                <input type="number" id="uang" placeholder="Uang Bayar" oninput="hitungKembalian()">
+                <div style="text-align:right;">Kembali: <b id="kembalian">0</b></div>
+                <button onclick="simpanDanTanyaPrint()" class="btn btn-success" style="margin-top:15px; height:50px;">💾 SIMPAN & PRINT?</button>
+            </div>
+        </div>
+
+        <div id="tab-stok" class="hidden">
+            <div class="card">
+                <h3>📦 Input Barang</h3>
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+                    <input id="kode" placeholder="Kode">
+                    <input id="nama" placeholder="Nama Barang">
+                </div>
+                <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px;">
+                    <input id="beli" type="number" placeholder="Beli" oninput="hitungHargaJualAuto()">
+                    <input id="persenLaba" type="number" placeholder="Laba%" oninput="hitungHargaJualAuto()">
+                    <input id="jual" type="number" placeholder="Jual">
+                </div>
+                <div style="display:grid; grid-template-columns:1fr auto auto 1fr auto auto; gap:4px; align-items:center;">
+                    <select id="kategoriSelectInput"></select>
+                    <button class="btn" onclick="tambahKategori()">+</button>
+                    <button class="btn btn-danger" onclick="hapusKategoriSelect()">×</button>
+                    <select id="supplierSelectInput"></select>
+                    <button class="btn" onclick="tambahSupplier()">+</button>
+                    <button class="btn btn-danger" onclick="hapusSupplierSelect()">×</button>
+                </div>
+                <input id="stok" type="number" placeholder="Stok">
+                <input type="hidden" id="edit-index" value="-1">
+                <div style="display:grid; grid-template-columns: 2fr 1fr; gap:8px; margin-top:5px;">
+                    <button onclick="tambahAtauUpdateBarang()" class="btn btn-success">Simpan Barang</button>
+                    <button onclick="resetForm()" class="btn" style="background:var(--gray); color:white;">Batal/Reset</button>
+                </div>
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px;">
+                    <button onclick="document.getElementById('fileImport').click()" style="font-size:11px">📥 Import Excel</button>
+                    <button onclick="exportToExcel()" style="font-size:11px">📤 Export Excel</button>
+                </div>
+                <input type="file" id="fileImport" class="hidden" onchange="importExcel(event)">
+            </div>
+            <div class="card">
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px;">
+                    <select id="filterKategori" onchange="renderBarang()"></select>
+                    <select id="filterSupplier" onchange="renderBarang()"></select>
+                </div>
+                <input type="text" id="cariBarangTabel" placeholder="🔍 Cari..." onkeyup="renderBarang()">
+                <div style="overflow-x:auto;">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th onclick="sortBarang('nama')">Produk ↕</th>
+                                <th onclick="sortBarang('stok')">Stok ↕</th>
+                                <th onclick="sortBarang('beli')">Beli ↕</th>
+                                <th onclick="sortBarang('jual')">Jual ↕</th>
+                                <th onclick="sortLaba()">Laba ↕</th>
+                                <th>Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody id="listBarang"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div id="tab-biaya" class="hidden">
+            <div class="card">
+                <h3>💸 Catat Pengeluaran</h3>
+                <input type="text" id="namaBiaya" placeholder="Keterangan">
+                <input type="number" id="nominalBiaya" placeholder="Nominal">
+                <button onclick="tambahPengeluaran()" class="btn btn-success">Simpan Pengeluaran</button>
+            </div>
+            <div class="card">
+                <h4>Riwayat Pengeluaran</h4>
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom: 10px;">
+                    <input type="date" id="tglBiayaMulai">
+                    <input type="date" id="tglBiayaAkhir">
+                </div>
+                <button onclick="renderPengeluaran()" class="btn btn-success">🔎 Filter Biaya</button>
+                <table><tbody id="listPengeluaran"></tbody></table>
+            </div>
+        </div>
+
+        <div id="tab-koreksi" class="hidden">
+            <div class="card">
+                <h3>🔄 Riwayat Koreksi Stok</h3>
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom: 10px;">
+                    <input type="date" id="tglKoreksiMulai">
+                    <input type="date" id="tglKoreksiAkhir">
+                </div>
+                <button onclick="renderTabKoreksi()" class="btn btn-success">🔎 Filter Koreksi</button>
+                <div style="overflow-x:auto; margin-top: 15px;">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Tanggal</th>
+                                <th>Barang</th>
+                                <th>Awal → Baru</th>
+                                <th>Alasan</th>
+                            </tr>
+                        </thead>
+                        <tbody id="listKoreksiFull"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div id="tab-laporan" class="hidden">
+            <div class="dash-grid">
+                <div class="dash-card"><small>Omzet</small><br><b id="sumOmzet">0</b></div>
+                <div class="dash-card" style="background:var(--warning)"><small>Laba Kotor</small><br><b id="sumLaba">0</b></div>
+                <div class="dash-card" style="background:var(--danger)"><small>Biaya</small><br><b id="sumBiaya">0</b></div>
+                <div class="dash-card" style="background:var(--success)"><small>Laba Bersih</small><br><b id="sumBersih">0</b></div>
+            </div>
+            <div class="card">
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+                    <input type="date" id="tglMulai">
+                    <input type="date" id="tglAkhir">
+                </div>
+                <button onclick="renderLaporan();" class="btn btn-success">🔎 Filter</button>
+                <h4 style="color:var(--danger); margin-top:20px;">👥 Buku Hutang</h4>
+                <table><tbody id="listPiutangPelanggan"></tbody></table>
+                <h4 style="margin-top:20px;">Penjualan Terakhir</h4>
+                <table><tbody id="laporanPeriode"></tbody></table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="modalKoreksi" class="modal hidden" style="position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); z-index:2000; background:rgba(0,0,0,0.5); width:100%; height:100%; display:flex; align-items:center; justify-content:center;">
+    <div class="card" style="width:300px;">
+        <h3>Koreksi Stok</h3>
+        <p id="namaKoreksi" style="font-weight:bold;"></p>
+        <input type="number" id="stokBaru" placeholder="Stok Baru">
+        <input type="text" id="alasanKoreksi" placeholder="Alasan Koreksi">
+        <button onclick="prosesKoreksi()" class="btn btn-success">Simpan</button>
+        <button onclick="tutupKoreksi()" style="width:100%; margin-top:5px; border:none; background:#e2e8f0; border-radius:8px; padding:10px;">Batal</button>
+    </div>
+</div>
+
+<div id="modalDetailHutang" class="modal hidden" style="position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); z-index:2000; background:rgba(0,0,0,0.5); width:100%; height:100%; display:flex; align-items:center; justify-content:center;">
+    <div class="card" style="width:90%; max-width:400px; max-height:80vh; overflow-y:auto;">
+        <h3>Detail: <span id="detNamaPelanggan"></span></h3>
+        <h2 style="color:var(--danger);">Sisa: Rp <span id="detTotalHutang">0</span></h2>
+        <div style="display:flex; gap:5px; margin-bottom:10px;">
+            <input type="number" id="inputBayarHutang" placeholder="Bayar">
+            <button onclick="prosesBayarHutang()" class="btn btn-success">Bayar</button>
+        </div>
+        <table><tbody id="detRiwayatTabel"></tbody></table>
+        <button onclick="tutupDetailHutang()" style="width:100%; margin-top:10px; border:none; background:#e2e8f0; border-radius:8px; padding:10px;">Tutup</button>
+    </div>
+</div>
+
+<div id="print-area"></div>
+
+<div class="bottom-nav hidden" id="bottom-nav">
+    <button onclick="showTab('kasir')" class="nav-item active" id="nav-kasir">🛒<br>KASIR</button>
+    <button onclick="showTab('stok')" class="nav-item" id="nav-stok">📦<br>STOK</button>
+    <button onclick="showTab('biaya')" class="nav-item" id="nav-biaya">💸<br>BIAYA</button>
+    <button onclick="showTab('koreksi')" class="nav-item" id="nav-koreksi">🔄<br>KOREKSI</button>
+    <button onclick="showTab('laporan')" class="nav-item" id="nav-laporan">📊<br>LAPORAN</button>
+</div>
+
+<script>
+let barang = [], laporan = [], pengeluaran = [], koreksi = [], cicilan = [], daftarKategori = ["Umum"], daftarSupplier = ["Umum"], keranjang = [];
+let sortDir = true, currentKoreksiIdx = -1, selNamaPelanggan = "";
+
+const firebaseConfig = { apiKey: "AIzaSyASp2fYsmiL-857DBkzH6oaKhk7nhR_ii4", authDomain: "kasirtofa.firebaseapp.com", projectId: "kasirtofa", storageBucket: "kasirtofa.firebasestorage.app", messagingSenderId: "979075477376", appId: "1:979075477376:web:0b378fbcf3404d56aadb65" };
+firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore(); const auth = firebase.auth();
+
+function fRupiah(n) { return (n || 0).toLocaleString('id-ID'); }
+
+function handleLogin() {
+    const e = document.getElementById('email').value, p = document.getElementById('pass').value;
+    auth.signInWithEmailAndPassword(e, p).catch(err => document.getElementById('login-err').innerText = "Gagal Login!");
+}
+function handleLogout() { auth.signOut().then(() => location.reload()); }
+
+auth.onAuthStateChanged(async u => {
+    if(u) {
+        document.getElementById('page-login').classList.add('hidden');
+        document.getElementById('page-app').classList.remove('hidden');
+        document.getElementById('bottom-nav').classList.remove('hidden');
+        const d = await db.collection('users').doc(u.uid).get();
+        if(d.exists) { 
+            let da = d.data(); 
+            barang = da.barang || []; laporan = da.laporan || []; pengeluaran = da.pengeluaran || [];
+            koreksi = da.koreksi || []; cicilan = da.cicilan || []; 
+            daftarKategori = da.daftarKategori || ["Umum"]; daftarSupplier = da.daftarSupplier || ["Umum"];
+        }
+        updateFilterUI(); renderBarang();
+    } else {
+        document.getElementById('page-login').classList.remove('hidden');
+        document.getElementById('page-app').classList.add('hidden');
+        document.getElementById('bottom-nav').classList.add('hidden');
+    }
+});
+
+async function simpan() {
+    const u = auth.currentUser;
+    if (u) await db.collection('users').doc(u.uid).set({ barang, laporan, pengeluaran, koreksi, cicilan, daftarKategori, daftarSupplier }, { merge: true });
+}
+
+function simpanDanTanyaPrint() {
+    if(keranjang.length === 0) return;
+    // Nama pelanggan otomatis UPPERCASE agar tidak dobel
+    let p = (document.getElementById('namaPelanggan').value || "UMUM").trim().toUpperCase();
+    let s = document.getElementById('statusBayar').value;
+    let tgl = new Date().toISOString().split('T')[0];
+    
+    let totalBelanja = parseInt(document.getElementById('total').innerText.replace(/\D/g,''));
+    let uangBayar = parseInt(document.getElementById('uang').value) || 0;
+    
+    // Logika perhitungan hutang yang benar (Selisih)
+    let totalHutangTransaksi = 0;
+    if (s === "Piutang") {
+        totalHutangTransaksi = totalBelanja - uangBayar;
+        if (totalHutangTransaksi <= 0) {
+            totalHutangTransaksi = 0;
+            s = "Lunas";
+        }
+    }
+
+    let rasioHutang = totalBelanja > 0 ? (totalHutangTransaksi / totalBelanja) : 0;
+
+    keranjang.forEach(k => {
+        let b = barang[k.idx];
+        let sub = b.jual * k.qty;
+        let hutangPerItem = s === "Piutang" ? Math.round(sub * rasioHutang) : 0;
+        
+        laporan.push({ 
+            tgl: tgl, 
+            nama: b.nama, 
+            qty: k.qty, 
+            subtotal: sub, 
+            laba: (b.jual - b.beli) * k.qty, 
+            status: s, 
+            pelanggan: p, 
+            hutang: hutangPerItem 
+        });
+    });
+
+    if(confirm("Simpan transaksi & Cetak Struk?")) {
+        let h = `<h2>TOFA KASIR</h2><p>${new Date().toLocaleString('id-ID')}</p><hr>`;
+        keranjang.forEach(k => { let b = barang[k.idx]; h += `<p>${b.nama} x${k.qty}<br>Rp ${fRupiah(b.jual*k.qty)}</p>`; });
+        h += `<hr><h3>TOTAL: Rp ${fRupiah(totalBelanja)}</h3>`;
+        h += `<p>Bayar: Rp ${fRupiah(uangBayar)}</p>`;
+        if(s === "Piutang") h += `<p style="color:red">Sisa Hutang: Rp ${fRupiah(totalHutangTransaksi)}</p>`;
+        h += `<p>Pelanggan: ${p}</p>`;
+        
+        const pArea = document.getElementById('print-area');
+        pArea.innerHTML = h;
+        window.print();
+        setTimeout(() => { pArea.innerHTML = ""; }, 1000);
+    }
+    simpan(); 
+    keranjang = []; 
+    document.getElementById('uang').value = "";
+    document.getElementById('namaPelanggan').value = "";
+    renderKeranjang();
+}
+
+function renderBarang() {
+    let s = document.getElementById('cariBarangTabel').value.toLowerCase();
+    let fk = document.getElementById('filterKategori').value, fs = document.getElementById('filterSupplier').value;
+    let filt = barang.filter(b => (b.nama||"").toLowerCase().includes(s) && (fk === "" || b.kategori === fk) && (fs === "" || b.supplier === fs));
+    document.getElementById('listBarang').innerHTML = filt.map(b => {
+        let idx = barang.indexOf(b);
+        return `<tr><td><b>${b.nama}</b></td><td>${b.stok}</td><td>${fRupiah(b.beli)}</td><td>${fRupiah(b.jual)}</td><td>${fRupiah(b.jual-b.beli)}</td>
+        <td>
+            <button onclick="bukaKoreksi(${idx})">🔄</button>
+            <button onclick="editBarang(${idx})">✏️</button>
+            <button onclick="hapusBarang(${idx})" style="background:var(--danger); color:white; border:none; padding:4px 8px; border-radius:4px;">🗑️</button>
+        </td></tr>`;
+    }).join('');
+}
+
+async function hapusBarang(i) { if(confirm("Hapus barang '" + barang[i].nama + "'?")) { barang.splice(i, 1); await simpan(); renderBarang(); } }
+function renderTabKoreksi() { let m = document.getElementById('tglKoreksiMulai').value, s = document.getElementById('tglKoreksiAkhir').value; let filt = koreksi.filter(k => (!m || k.tgl >= m) && (!s || k.tgl <= s)); document.getElementById('listKoreksiFull').innerHTML = filt.reverse().map(k => `<tr><td>${k.tgl}</td><td>${k.nama}</td><td>${k.awal} → ${k.baru}</td><td>${k.alasan}</td></tr>`).join(''); }
+function renderPengeluaran() { let m = document.getElementById('tglBiayaMulai').value, s = document.getElementById('tglBiayaAkhir').value; let filt = pengeluaran.filter(p => (!m || p.tgl >= m) && (!s || p.tgl <= s)); document.getElementById('listPengeluaran').innerHTML = filt.reverse().map((p) => `<tr><td>${p.tgl}</td><td>${p.ket}</td><td>${fRupiah(p.nominal)}</td></tr>`).join(''); }
+
+function renderLaporan() {
+    let m = document.getElementById('tglMulai').value, s = document.getElementById('tglAkhir').value;
+    let filtL = laporan.filter(l => (!m || l.tgl >= m) && (!s || l.tgl <= s));
+    let filtB = pengeluaran.filter(b => (!m || b.tgl >= m) && (!s || b.tgl <= s));
+    let tO=0, tL=0, tB=0; filtL.forEach(l => { tO += l.subtotal; tL += l.laba; }); filtB.forEach(b => { tB += b.nominal; });
+    document.getElementById('sumOmzet').innerText = fRupiah(tO); document.getElementById('sumLaba').innerText = fRupiah(tL);
+    document.getElementById('sumBiaya').innerText = fRupiah(tB); document.getElementById('sumBersih').innerText = fRupiah(tL - tB);
+    
+    let mapH = {}; 
+    laporan.forEach(l => { 
+        if(l.status==="Piutang" && (l.hutang||0) > 0) {
+            let n = (l.pelanggan || "UMUM").toUpperCase();
+            mapH[n] = (mapH[n]||0) + l.hutang; 
+        }
+    });
+    document.getElementById('listPiutangPelanggan').innerHTML = Object.keys(mapH).map(n => `<tr><td><b>${n}</b></td><td>${fRupiah(mapH[n])}</td><td><button onclick="bukaDetailHutang('${n}')">Detail</button></td></tr>`).join('');
+    document.getElementById('laporanPeriode').innerHTML = filtL.reverse().slice(0,20).map(l => `<tr><td>${l.tgl}</td><td>${l.nama}</td><td>${fRupiah(l.subtotal)}</td><td>${l.status}</td></tr>`).join('');
+}
+
+function showTab(t) { ['kasir','stok','biaya','koreksi','laporan'].forEach(id => { document.getElementById('tab-'+id).classList.add('hidden'); document.getElementById('nav-'+id).classList.remove('active'); }); document.getElementById('tab-'+t).classList.remove('hidden'); document.getElementById('nav-'+t).classList.add('active'); if(t==='laporan') renderLaporan(); if(t==='biaya') renderPengeluaran(); if(t==='koreksi') renderTabKoreksi(); }
+function resetForm() { ['kode','nama','beli','jual','stok','edit-index','persenLaba'].forEach(id => { document.getElementById(id).value = id==='edit-index'?"-1":""; }); }
+function showSuggestions(v) { let list = document.getElementById("suggestion-list"); if(!v) { list.classList.add('hidden'); return; } let filt = barang.filter(b => (b.nama||"").toLowerCase().includes(v.toLowerCase())).slice(0,5); list.classList.toggle('hidden', filt.length===0); list.innerHTML = filt.map(m => `<div class="suggestion-item" onclick="pilihBarang('${m.kode}')"><span>${m.nama}</span><b>${fRupiah(m.jual)}</b></div>`).join(''); }
+function pilihBarang(kode) { let idx = barang.findIndex(b => b.kode == kode); if(idx===-1 || barang[idx].stok<=0) return; let ada = keranjang.find(k => k.idx === idx); if(ada) { ada.qty++; barang[idx].stok--; } else { keranjang.push({idx, qty:1}); barang[idx].stok--; } renderKeranjang(); document.getElementById("suggestion-list").classList.add('hidden'); document.getElementById("cariTransaksi").value = ""; }
+
+function renderKeranjang() { let t = 0; document.getElementById('keranjang').innerHTML = keranjang.map((k, i) => { let b = barang[k.idx]; t += (b.jual * k.qty); return `<tr><td>${b.nama}</td><td><button class="qty-btn" onclick="ubahQty(${i}, -1)">-</button><input type="number" class="qty-input" value="${k.qty}" onchange="ketikQty(${i}, this.value)"><button class="qty-btn" onclick="ubahQty(${i}, 1)">+</button></td><td>${fRupiah(b.jual*k.qty)}</td></tr>`; }).join(''); document.getElementById('total').innerText = fRupiah(t); }
+function ketikQty(i, val) { let k = keranjang[i], b = barang[k.idx], n = parseInt(val) || 0; if (n < 0) n = 0; let selisih = n - k.qty; if (selisih > b.stok) { alert("Stok kurang!"); renderKeranjang(); return; } b.stok -= selisih; k.qty = n; if (k.qty <= 0) keranjang.splice(i, 1); renderKeranjang(); }
+function ubahQty(i, n) { let k = keranjang[i], b = barang[k.idx]; if(n > 0 && b.stok > 0) { k.qty++; b.stok--; } else if(n < 0) { k.qty--; b.stok++; if(k.qty <= 0) keranjang.splice(i, 1); } renderKeranjang(); }
+function updateFilterUI() { let kHtml = daftarKategori.map(k => `<option value="${k}">${k}</option>`).join(''); let sHtml = daftarSupplier.map(s => `<option value="${s}">${s}</option>`).join(''); document.getElementById('kategoriSelectInput').innerHTML = kHtml; document.getElementById('supplierSelectInput').innerHTML = sHtml; document.getElementById('filterKategori').innerHTML = '<option value="">Semua Kategori</option>' + kHtml; document.getElementById('filterSupplier').innerHTML = '<option value="">Semua Supplier</option>' + sHtml; }
+function tambahKategori() { let n = prompt("Kategori:"); if(n) { daftarKategori.push(n); updateFilterUI(); simpan(); } }
+function tambahSupplier() { let n = prompt("Supplier:"); if(n) { daftarSupplier.push(n); updateFilterUI(); simpan(); } }
+function hapusKategoriSelect() { let v = document.getElementById('kategoriSelectInput').value; if(v!=="Umum") { daftarKategori = daftarKategori.filter(k=>k!==v); updateFilterUI(); simpan(); } }
+function hapusSupplierSelect() { let v = document.getElementById('supplierSelectInput').value; if(v!=="Umum") { daftarSupplier = daftarSupplier.filter(s=>s!==v); updateFilterUI(); simpan(); } }
+async function tambahAtauUpdateBarang() { let i = parseInt(document.getElementById('edit-index').value); let obj = { kode: document.getElementById('kode').value, nama: document.getElementById('nama').value, kategori: document.getElementById('kategoriSelectInput').value, supplier: document.getElementById('supplierSelectInput').value, beli: parseInt(document.getElementById('beli').value)||0, jual: parseInt(document.getElementById('jual').value)||0, stok: parseInt(document.getElementById('stok').value)||0 }; if(i>-1) barang[i]=obj; else barang.push(obj); await simpan(); renderBarang(); resetForm(); }
+function editBarang(i) { let b=barang[i]; document.getElementById('kode').value=b.kode; document.getElementById('nama').value=b.nama; document.getElementById('beli').value=b.beli; document.getElementById('jual').value=b.jual; document.getElementById('stok').value=b.stok; document.getElementById('edit-index').value=i; showTab('stok'); }
+function hitungHargaJualAuto() { let b=parseFloat(document.getElementById('beli').value)||0, p=parseFloat(document.getElementById('persenLaba').value)||0; if(b>0&&p>0) document.getElementById('jual').value=Math.round(b+(b*p/100)); }
+function hitungKembalian() { let t = parseInt(document.getElementById('total').innerText.replace(/\D/g,'')), u = parseInt(document.getElementById('uang').value)||0; document.getElementById('kembalian').innerText = fRupiah(u-t); }
+function exportToExcel() { let ws = XLSX.utils.json_to_sheet(barang); let wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Stok"); XLSX.writeFile(wb, "DataStok_Tofa.xlsx"); }
+function importExcel(e) { let f = e.target.files[0]; let r = new FileReader(); r.onload = function(ev) { let d = new Uint8Array(ev.target.result); let wb = XLSX.read(d, {type: 'array'}); barang = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]); simpan(); renderBarang(); alert("Berhasil!"); }; r.readAsArrayBuffer(f); }
+function sortBarang(k) { sortDir = !sortDir; barang.sort((a,b) => sortDir ? (a[k]>b[k]?1:-1) : (a[k]<b[k]?1:-1)); renderBarang(); }
+function sortLaba() { sortDir = !sortDir; barang.sort((a,b) => { let lA=a.jual-a.beli, lB=b.jual-b.beli; return sortDir?lA-lB:lB-lA; }); renderBarang(); }
+function bukaKoreksi(i) { currentKoreksiIdx=i; document.getElementById('namaKoreksi').innerText=barang[i].nama; document.getElementById('stokBaru').value=barang[i].stok; document.getElementById('modalKoreksi').classList.remove('hidden'); }
+function tutupKoreksi() { document.getElementById('modalKoreksi').classList.add('hidden'); }
+async function prosesKoreksi() { let b = barang[currentKoreksiIdx]; let al = document.getElementById('alasanKoreksi').value || "Manual"; koreksi.push({ tgl: new Date().toISOString().split('T')[0], nama: b.nama, awal: b.stok, baru: parseInt(document.getElementById('stokBaru').value), alasan: al }); b.stok = parseInt(document.getElementById('stokBaru').value); await simpan(); renderBarang(); tutupKoreksi(); }
+async function tambahPengeluaran() { let ket = document.getElementById('namaBiaya').value, nom = parseInt(document.getElementById('nominalBiaya').value) || 0; if(!ket || nom <= 0) return; pengeluaran.push({ tgl: new Date().toISOString().split('T')[0], ket, nominal: nom }); await simpan(); document.getElementById('namaBiaya').value = ""; document.getElementById('nominalBiaya').value = ""; renderPengeluaran(); }
+
+function bukaDetailHutang(n) { selNamaPelanggan=n.toUpperCase(); document.getElementById('detNamaPelanggan').innerText=selNamaPelanggan; document.getElementById('modalDetailHutang').classList.remove('hidden'); renderRiwayatDetailHutang(); }
+function tutupDetailHutang() { document.getElementById('modalDetailHutang').classList.add('hidden'); }
+
+function renderRiwayatDetailHutang() { 
+    let total = 0, gab = []; 
+    let namaUpper = selNamaPelanggan.toUpperCase();
+    laporan.filter(l => (l.pelanggan||"").toUpperCase() === namaUpper && (l.hutang||0) > 0).forEach(l => { 
+        gab.push({ tgl: l.tgl, ket: l.nama, nom: l.hutang }); 
+        total += l.hutang; 
+    }); 
+    cicilan.filter(c => (c.nama||"").toUpperCase() === namaUpper).forEach(c => { 
+        gab.push({ tgl: c.tgl, ket: "Bayar", nom: -c.nominal }); 
+        total -= c.nominal; 
+    }); 
+    document.getElementById('detRiwayatTabel').innerHTML = gab.map(g => `<tr><td>${g.tgl}</td><td>${g.ket}</td><td>${fRupiah(Math.abs(g.nom))}</td></tr>`).join(''); 
+    document.getElementById('detTotalHutang').innerText = fRupiah(total); 
+}
+
+async function prosesBayarHutang() { 
+    let n = parseInt(document.getElementById('inputBayarHutang').value); 
+    if(!n) return; 
+    let namaUpper = selNamaPelanggan.toUpperCase();
+    cicilan.push({ tgl: new Date().toISOString().split('T')[0], nama: namaUpper, nominal: n }); 
+    let sisa = n; 
+    for(let l of laporan) { 
+        if((l.pelanggan||"").toUpperCase() === namaUpper && l.status === "Piutang" && l.hutang > 0) { 
+            if(sisa >= l.hutang) { sisa -= l.hutang; l.hutang = 0; l.status = "Lunas"; } 
+            else { l.hutang -= sisa; sisa = 0; break; } 
+        } 
+    } 
+    await simpan(); 
+    document.getElementById('inputBayarHutang').value = ""; 
+    renderRiwayatDetailHutang(); 
+    renderLaporan(); 
+}
+</script>
+</body>
+</html>
